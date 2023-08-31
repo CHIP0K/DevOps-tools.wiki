@@ -39,7 +39,7 @@
 
 ## Отже перейдемо до практичної частини
 
-### Multi-Source Replication node
+### Налаштовуємо Multi-Source Replication node
 
 - **OS Ubuntu 22.04.3 LTS**
 
@@ -58,7 +58,7 @@ zfs create -o mountpoint=/mysql_data/log -o recordsize=128K -o atime=off -o comp
 zfs create -o mountpoint=/mysql_data/data -o recordsize=16k -o primarycache=metadata -o atime=off -o compression=off zp_mysql/mysql/data
 ```
 
-### Перенесення MySQL до нового сховища
+#### **Перенесення MySQL до нового сховища**
 
 Спочатку змінимо datadir налаштування в [mysqld] секції конфігураційного файлу mysql:
 
@@ -98,7 +98,7 @@ innodb_read_io_threads = 10
 innodb_write_io_threads = 10
 ```
 
-read-only=1 super_read_only=1
+**read-only=1** та **super_read_only=1** - ці параметри необхідно ввімкнути щоб захистити дані від внесення змін, навіть тим користувачам що мабють адміністративні права.
 
 Зупиняємо сервіс mysql та переносимо дані на нове сховище:
 
@@ -108,7 +108,7 @@ rsync -auxHAXSv --chown=mysql:mysql /var/lib/mysql/* /mysql_data/data/
 systemctl start mysql
 ```
 
-## Налаштування DB-3
+### Налаштовуємо DB-3 node
 
 - **OS Ubuntu 22.04.3 LTS**
 
@@ -194,7 +194,9 @@ curl -sX GET \
 jq '.config.binlog_retention_period'
 ```
 
-Все добре, підключаємось до наших кластерів та створюємо обліковий запис для реплікації:
+### Зміни конфігурації внесені, отже саме час налаштувати реплікацію
+
+Підключаємось до наших кластерів (вихідні сервери) та створюємо обліковий запис для реплікації:
 
 ```sql
 #DB-RW-1 node
@@ -222,7 +224,7 @@ GRANT REPLICATION SLAVE ON *.*
 FLUSH PRIVILEGES;
 ```
 
-Отже, нам необхідно налаштувати реплікацію з наступних баз:
+Нам необхідно налаштувати реплікацію з наступних баз:
 
 - **parrot** та **fish** з серверу DB-1
 - **dogs** з серверу DB-2
@@ -231,7 +233,7 @@ FLUSH PRIVILEGES;
 Робимо mysqldump наших баз, щоб не навантажувати головний сервер, бекап можна виконувати на будь-якій ноді для читання.
 
 ```bash
-# DB-1
+# DB-1-RO-1
 mysqldump --single-transaction \
         --quick \
         --add-drop-database \
@@ -242,7 +244,7 @@ mysqldump --single-transaction \
         --source-data \
         --databases parrots fish > db-1.sql
 
-# DB-2
+# DB-2-RO-2
 mysqldump --single-transaction \
         --quick \
         --add-drop-database \
@@ -311,7 +313,7 @@ mysql < db-2.sql
 mysql < db-3.sql
 ```
 
-та нарешті створюємо репліки на сервері multi-slave:
+Та нарешті, створюємо репліки на сервері multi-slave:
 
 ```bash
 CHANGE REPLICATION SOURCE TO
@@ -375,40 +377,40 @@ mysql> SELECT CHANNEL_NAME,SERVICE_STATE,LAST_ERROR_NUMBER,LAST_ERROR_MESSAGE
 
 Для створення знімків я використовую скрипт який запускається в кроні погодинно та виконує ротацію застарілих знімків.
 
-[https://gist.github.com/CHIP0K/b265b3ed656f72f2a661a6c3729f9357](https://gist.github.com/CHIP0K/b265b3ed656f72f2a661a6c3729f9357)
+[zfs_snapshot_rotate.sh](https://raw.githubusercontent.com/CHIP0K/DevOps-tools/main/shell-scripts/zfs_snapshot_rotate.sh)
 
 Нижче наведено приклад знімків з реального сервера:
 
 ```bash
 chip@mysql-slave:~$ zfs list -t snapshot
 NAME                                      USED  AVAIL     REFER  MOUNTPOINT
-zp_mysql/mysql/data@2023-08-17_09-00-01   163M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_10-00-01   165M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_11-00-01   178M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_12-00-01   184M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_13-00-01   180M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_14-00-01   197M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_15-00-02   203M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_16-00-01   197M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_17-00-01   203M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_18-00-01   200M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_19-00-01   196M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_20-00-01   197M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_21-00-01   202M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_22-00-01   218M      -      103G  -
-zp_mysql/mysql/data@2023-08-17_23-00-01   230M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_00-00-01   238M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_01-00-01   235M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_02-00-01   223M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_03-00-01   222M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_04-00-01   222M      -      103G  -
-zp_mysql/mysql/data@2023-08-18_05-00-01   253M      -      104G  -
-zp_mysql/mysql/data@2023-08-18_06-00-01   222M      -      104G  -
-zp_mysql/mysql/data@2023-08-18_07-00-01   196M      -      104G  -
-zp_mysql/mysql/data@2023-08-18_08-00-01   169M      -      104G  -
+zp_mysql/mysql/data@2023-08-28_10-00-01   417M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_11-00-01   190M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_12-00-01   199M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_13-00-01   212M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_14-00-01   233M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_15-00-01   244M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_16-00-01   250M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_17-00-01   258M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_18-00-01   260M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_19-00-01   247M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_20-00-02   251M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_21-00-01   270M      -      110G  -
+zp_mysql/mysql/data@2023-08-28_22-00-01   293M      -      111G  -
+zp_mysql/mysql/data@2023-08-28_23-00-01   301M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_00-00-01   314M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_01-00-01   315M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_02-00-01   307M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_03-00-01   281M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_04-00-01   271M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_05-00-01   282M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_06-00-01   238M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_07-00-01   219M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_08-00-01   195M      -      111G  -
+zp_mysql/mysql/data@2023-08-29_09-00-01   177M      -      111G  -
 ```
 
-Для того, щоб відкотитись до останньої копії, вам необхідно виконати команду **zfs rollback <name>**. В нашому випадку це **zfs rollback zp_mysql/mysql/data@2023-08-18_08-00-01**. Проте, якщо ви плануєте повернутись до історичної попередньої копії, необхідно видалити всі копії, що йдуть за нею. Це можна зробити автоматично, виконавши команду з ключем -r: **zfs rollback -r zp_mysql/mysql/data@2023-08-18_06-00-01**.
+Для того, щоб відкотитись до останньої копії, вам необхідно виконати команду **zfs rollback \<name\>**. В нашому випадку це **zfs rollback zp_mysql/mysql/data@2023-08-18_08-00-01**. Проте, якщо ви плануєте повернутись до історичної попередньої копії, необхідно видалити всі копії, що йдуть за нею. Це можна зробити автоматично, виконавши команду з ключем -r: **zfs rollback -r zp_mysql/mysql/data@2023-08-18_06-00-01**.
 
 Якщо ви перевірите стан ваших знімків, то побачите, що копій **zp_mysql/mysql/data@2023-08-18_08-00-01** та **zp_mysql/mysql/data@2023-08-18_07-00-01** вже не існує.
 
