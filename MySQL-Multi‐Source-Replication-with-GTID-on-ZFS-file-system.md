@@ -30,7 +30,7 @@
 
 **mysql-slave** - self-hosted (Percona MySQL Server 8.0). Розгорнуто на dedicated server.
 
-![]()
+![DO_infrastructure_multisource_diagram](https://github.com/CHIP0K/DevOps-tools/assets/10073527/25566778-2020-4117-9d70-e959b2fea424)
 
 На схемі зображено два незалежних один від одного кластери баз даних mysql з **master (RW) ⇒ slave (RO)** реплікаціями, окрема база даних (**DB3**), що знаходиться на віртуальній машині та **Multi-Source Replication node -** сервер, котрий буде реплікувати всі наші кластери.
 
